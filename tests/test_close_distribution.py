@@ -146,6 +146,19 @@ class CloseDistributionTests(unittest.TestCase):
         self.assertEqual(offenders, [])
         self.assertGreaterEqual(close_contract(REPO/'skills/wind-down/SKILL.md'), 4)
 
+    def test_wind_down_stages_and_templates_are_mandatory(self):
+        """Agents skipped stages and templates; the skill must make both hard to skip."""
+        from secretary.skill_sources import close_contract
+        text = (REPO/'skills/wind-down/SKILL.md').read_text(encoding='utf-8')
+        self.assertGreaterEqual(close_contract(REPO/'skills/wind-down/SKILL.md'), 5)
+        self.assertLess(text.index('## Contents'), text.index('## Mandatory run order'))
+        self.assertLess(text.index('## Mandatory run order'), text.index('## Shared close context'))
+        for marker in ('**Gate G0.**', '**Gate G1.**', '**Gate G2.**',
+                       '## Self-check before each answer', '### Safe steps (Stage 0)'):
+            self.assertIn(marker, text)
+        for step in ('S1 worktree', 'S2 rescue', 'S3 commit', 'S4 cleanup', 'S5 briefs', 'S6 status'):
+            self.assertIn(step, text)
+
     def test_close_skills_carry_lifecycle_and_continuity_rules(self):
         """dream-utilidad F3: cleanup, brief lifecycle, paste block and archive answer."""
         from secretary.skill_sources import close_contract

@@ -1,9 +1,10 @@
 ---
 name: wind-down
 metadata:
-  close-contract: "4"
+  close-contract: "5"
 description: >-
-  End-of-session ritual. Does the safe steps first (commit, push, PR ready,
+  End-of-session ritual with three mandatory stages and fixed output templates;
+  no stage or template may be skipped. Does the safe steps first (commit, push, PR ready,
   rescue uncommitted outputs, remove integrated worktrees), then shows one
   proposal that recommends merging by default, and closes with a confirmation
   that says what was done, what is still running with its brief, and whether
@@ -19,6 +20,45 @@ user-invocable: true
 
 Orchestrator. Detects the open loops of this session, does what is safe without
 asking, routes the rest to the skill that resolves it, and asks once.
+
+## Contents
+
+1. [Mandatory run order](#mandatory-run-order) — read this first, every time
+2. [Shared close context](#shared-close-context) — collect state once; related work sweep; co-changes
+3. [Instance setup](#instance-setup)
+4. [Principles](#principles)
+5. [Cleanup rule (CLN-2)](#cleanup-rule-cln-2)
+6. [Brief lifecycle (BRF-1)](#brief-lifecycle-brf-1)
+7. [Skill chain](#skill-chain)
+8. [Procedure — three stages](#procedure--three-stages)
+   - [Stage 0 — Safe steps](#stage-0--safe-steps-no-question) · gate G0
+   - [Stage 1 — Proposal](#stage-1--proposal) · [template](#stage-1-template) · gate G1
+   - [Stage 2 — Execute and confirm](#stage-2--execute-and-confirm) · [template](#stage-2-template-confirmation) · gate G2
+9. [Self-check before each answer](#self-check-before-each-answer)
+10. [When to use / not use](#when-to-use--not-use) · [Don't](#dont) · [Optional Desk integration](#optional-desk-integration)
+
+## Mandatory run order
+
+These rules apply in every harness (Claude Code, Codex, Cursor, others) and to every
+session size. A short session gets shorter answers, not fewer stages.
+
+1. **Read the whole skill once before acting.** Do not start from memory of an older version.
+2. **Run the stages in order: Stage 0 → Stage 1 → Stage 2.** Never merge, archive or
+   declare the session closed before the owner answered the Stage 1 proposal.
+3. **Every stage ends at its gate** (G0, G1, G2). Do not start the next stage until each
+   gate line is `✓`, `⚠️ <reason>` or `n/a — <reason>`.
+4. **No silent skips.** A step that does not apply is reported as `n/a — <reason>`. A step
+   that fails (no `gh`, no network, missing permission) is reported as `⚠️ <reason>`, and
+   the stage continues. Leaving a step out of the answer counts as skipping it.
+5. **Templates are the output.** The Stage 1 answer is the [Stage 1 template](#stage-1-template)
+   and the Stage 2 answer is the [Stage 2 template](#stage-2-template-confirmation): same
+   headings, same order, same emoji. Free-form prose instead of a template is a failed
+   close. The only allowed omissions are the ones each template names.
+6. **Stage 1 and Stage 2 are separate answers.** Stage 1 ends the turn and waits for the
+   reply block. Exception: when Stage 1 has no numbered items, render Stage 1 and then
+   Stage 2 in the same answer, both complete.
+7. **Before sending, run the [self-check](#self-check-before-each-answer).** Fix the answer
+   instead of explaining why a rule did not fit.
 
 Doctrine: `rules/skills-contract.md` · related issues doctrine · GitHub signatures ·
 instance git policy `canon/rules/git/` (`integracion.md`: worktrees, ready to integrate, merge)
@@ -161,6 +201,11 @@ Scan repos touched, then do, in order, and record each result as a ✓ (or ⚠�
 
 Never force-push. Never push code to `main` without a branch. On failure, record ⚠️ and continue.
 
+**Gate G0.** Before Stage 1, you have one result line for each of the six steps above
+(S1 worktree, S2 rescue, S3 commit/push/PR, S4 cleanup, S5 briefs, S6 status), each
+`✓ <what>`, `⚠️ <reason>` or `n/a — <reason>`. These six lines go, unchanged, into the
+**Safe steps** section of the Stage 1 template. Missing a line means Stage 0 is not done.
+
 ### Stage 1 — Proposal
 
 Then gather what needs the owner:
@@ -175,13 +220,23 @@ Then gather what needs the owner:
 
 #### Stage 1 template
 
-Render only sections with items. Each item carries its ✓ from Stage 0. Numbered items are the ones that need an answer.
+Mandatory. Copy this structure. **Always render** the title, `What this session did`,
+`Safe steps` (all six lines) and `Continuity`; render the other sections only when they
+have items. Each item carries its ✓ from Stage 0. Numbered items are the ones that need an answer.
 
 ````markdown
 ## Close — <session topic in a few words>
 
 ### What this session did
 - <one line per result, anchored in what happened in the chat>
+
+### Safe steps (Stage 0)
+- S1 worktree — <✓ what | ⚠️ reason | n/a — reason>
+- S2 rescue — <✓ what | ⚠️ reason | n/a — reason>
+- S3 commit · push · PR — <✓ what | ⚠️ reason | n/a — reason>
+- S4 cleanup — <✓ what | ⚠️ reason | n/a — reason>
+- S5 briefs — <✓ what | ⚠️ reason | n/a — reason>
+- S6 status — <✓ what | ⚠️ reason | n/a — reason>
 
 ### Code and PRs
 - **<repo>** `<branch>` — ✓ committed · ✓ pushed · ✓ PR #<N> ready
@@ -226,6 +281,12 @@ Paste this in a new session (any harness) to continue:
 ````
 
 The reply block has exactly one line per numbered item, in the same order and numbering (`<n> merge PR #<N>: yes`, `<n> co-change: yes`, `<n> wiki: yes`, …); the line above is the shape, not a list to copy. It is one fenced `text` block, no fence inside it, no rendered markdown inside it. When something continues, the restart prompt block follows it and is the last element of the answer; with nothing continuing, the reply block is the last. Emojis mark the kind of item: 🔀 merge, 🔗 issue, 🧩 co-change, 📝 memory, 🧠 friction, 🟠 blocks, ⚪ related, ⏳ waiting, ⚠️ kept or failed.
+
+**Gate G1.** The Stage 1 answer starts with `## Close —`, has the six `S1`–`S6` lines,
+has one reply-block line per numbered item, and ends with the reply block or the restart
+block. Then the turn ends: wait for the owner's reply before Stage 2 (see
+[Mandatory run order](#mandatory-run-order), rule 6, for the only exception). A reply of
+`none` still goes to Stage 2.
 
 ### Stage 2 — Execute and confirm
 
@@ -273,7 +334,23 @@ Paste this in a new session (any harness). I can also create a harness session c
 ```
 ````
 
-Omit "Still in progress" and "Resume" when nothing continues. When something continues, the restart block is the default and the last element of the answer; the harness card is only an option offered after it, never created on its own.
+Mandatory. Copy this structure. Always render `## Session closed`, `Done` and `Can you
+archive this session?`. Omit "Still in progress" and "Resume" when nothing continues. When something continues, the restart block is the default and the last element of the answer; the harness card is only an option offered after it, never created on its own.
+
+**Gate G2.** Every item the owner accepted appears under `Done` (✓) or with ⚠️ and the
+reason. The archive answer is one of the three values above. Only after this answer is
+the session closed.
+
+## Self-check before each answer
+
+Run this list against the draft. Any "no" means fix the draft before sending.
+
+- Stage 1: does it start with `## Close —`? Does `Safe steps (Stage 0)` have exactly six lines, S1–S6, each with ✓, ⚠️ or `n/a —`?
+- Stage 1: does every numbered item have one line in the reply block, same number and order? Is the reply block one fenced `text` block?
+- Stage 1: does each ready PR of this session have a 🔀 item with a recommendation and a check under 2 minutes?
+- Stage 1: when work continues, is the restart prompt from `jump` the last block?
+- Stage 2: does it start with `## Session closed` and give one of `yes`, `yes, with conditions`, `no` for archiving?
+- Both: did you avoid free-form summaries outside the template sections?
 
 ## When to use / not use
 

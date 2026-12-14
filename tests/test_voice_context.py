@@ -221,7 +221,8 @@ def test_cli_collect_writes_file(tmp_path):
 
     from secretary.main import app
 
-    make_brief(tmp_path / "repo", "2026-11-15-0900-x.md", "A brief")
+    # The CLI has no `now` override: a fixed date ages past MAX_BRIEF_AGE_D.
+    make_brief(tmp_path / "repo", f"{date.today().isoformat()}-0900-x.md", "A brief")
     out = tmp_path / "ctx.json"
     res = CliRunner().invoke(app, ["voice-context", "collect", "--out", str(out), "--sources", "brief",
                                    "--brief-root", str(tmp_path / "repo")])

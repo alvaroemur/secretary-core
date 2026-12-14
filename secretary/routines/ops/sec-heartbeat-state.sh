@@ -4,7 +4,11 @@
 # Uso:
 #   sec-heartbeat-state.sh             sincroniza main de la instancia y escribe
 #                                      subsystem/heartbeat/latest.md + state.json
-#                                      con la sección "## Lectura" vacía
+#                                      con la sección "## Lectura" vacía. Si el
+#                                      checkout principal no puede quedar al día con
+#                                      origin/main, lee acciones, config, frescura y
+#                                      state.json previo de un worktree efímero de
+#                                      origin/main
 #   sec-heartbeat-state.sh --dry-run [--out DIR]
 #                                      escribe latest.md + state.json en DIR
 #                                      (default: $TMPDIR/sec-heartbeat-dry-run); no toca
@@ -136,6 +140,7 @@ if [[ "$MODE" == close ]]; then
 fi
 
 # ------------------------------------------------------------------ write / dry-run
+READ_ROOT="$REPO"
 if [[ "$MODE" == write ]]; then
   cd "$REPO"
   git fetch -q origin main
@@ -146,10 +151,7 @@ if [[ "$MODE" == write ]]; then
   fi
   if [[ "$(git symbolic-ref --short -q HEAD)" == main ]]; then
     git restore -- subsystem/heartbeat/ 2>/dev/null || true
-    git merge --ff-only -q origin/main 2>/dev/null \
-      || echo "[sec-heartbeat-state] aviso: main local no avanzó; se lee un estado atrasado respecto de origin/main" >&2
-  else
-    echo "[sec-heartbeat-state] aviso: el checkout no está en main; se lee la rama actual" >&2
+    git merge --ff-only -q origin/main 2>/dev/null || true
   fi
   OUT_DIR="$HB_DIR"
   SOURCE="${HEARTBEAT_SOURCE:-scheduled}"
@@ -161,12 +163,23 @@ mkdir -p "$OUT_DIR"
 # state.json previo: en write, el de subsystem/heartbeat/; en dry-run, el del dry-run anterior.
 PREV_STATE="$OUT_DIR/state.json"
 
+# Checkout atrasado o divergido (commits locales, cambios ajenos, otra rama): se lee
+# origin/main desde un worktree efímero; la salida sigue en el checkout.
+if [[ "$MODE" == write ]] && { [[ "$(git symbolic-ref --short -q HEAD)" != main ]] \
+    || [[ "$(git rev-list --count HEAD..origin/main)" != 0 ]]; }; then
+  CLOSE_WT="$(mktemp -d)/main"
+  git worktree add -q --detach "$CLOSE_WT" origin/main
+  READ_ROOT="$CLOSE_WT"
+  PREV_STATE="$CLOSE_WT/subsystem/heartbeat/state.json"
+  echo "[sec-heartbeat-state] aviso: checkout principal atrasado o fuera de main; se lee origin/main" >&2
+fi
+
 FRESH_FILE="$(mktemp)"
-if ! "$ROUTINES_OPS/extractor-freshness.sh" >"$FRESH_FILE" 2>&1; then
+if ! SECRETARY_INSTANCE="$READ_ROOT" "$ROUTINES_OPS/extractor-freshness.sh" >"$FRESH_FILE" 2>&1; then
   printf '(extractor-freshness.sh falló)\n%s\n' "$(cat "$FRESH_FILE")" >"$FRESH_FILE.tmp"
   mv "$FRESH_FILE.tmp" "$FRESH_FILE"
 fi
 
-PYTHONPATH="$SECRETARY_CORE${PYTHONPATH:+:$PYTHONPATH}" python3 "$ROUTINES_OPS/heartbeat_state.py" \
+SECRETARY_INSTANCE="$READ_ROOT" PYTHONPATH="$SECRETARY_CORE${PYTHONPATH:+:$PYTHONPATH}" python3 "$ROUTINES_OPS/heartbeat_state.py" \
   --out-dir "$OUT_DIR" --prev-state "$PREV_STATE" --freshness-file "$FRESH_FILE" \
   --slot "$SLOT" --source "$SOURCE"

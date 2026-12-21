@@ -217,11 +217,13 @@ def test_atomic_write_failure_keeps_old_file(tmp_path, monkeypatch):
 
 
 def test_cli_collect_writes_file(tmp_path):
+    from datetime import date
+
     from typer.testing import CliRunner
 
     from secretary.main import app
 
-    make_brief(tmp_path / "repo", "2026-11-15-0900-x.md", "A brief")
+    make_brief(tmp_path / "repo", f"{date.today()}-0900-x.md", "A brief")
     out = tmp_path / "ctx.json"
     res = CliRunner().invoke(app, ["voice-context", "collect", "--out", str(out), "--sources", "brief",
                                    "--brief-root", str(tmp_path / "repo")])

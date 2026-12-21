@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 import sqlite3
@@ -25,6 +26,7 @@ from secretary.signatures import signature
 import yaml
 
 APPLE_EPOCH = 978307200
+REEXEC_FLAG = 'SECRETARY_WHATSAPP_REEXEC'
 
 
 def now():
@@ -384,7 +386,25 @@ def record(cfg, instance, output, batch_path, review_path):
         state.close()
 
 
+def media_python(instance, command, transcribing):
+    """Interpreter to re-run under when this one cannot decrypt downloaded audio.
+
+    Returns None to continue in the current interpreter.
+    """
+    if not (command in ('audio', 'transcribe') or transcribing):
+        return None
+    if importlib.util.find_spec('cryptography') or os.environ.get(REEXEC_FLAG):
+        return None
+    settings = yaml.safe_load((Path(instance) / '.secretary.yml').read_text()) or {}
+    python = (settings.get('whatsapp_review') or {}).get('python')
+    if not python:
+        return None
+    python = Path(python).expanduser()
+    return str(python) if python.is_file() else None
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--instance',default=os.environ.get('SECRETARY_INSTANCE'))
     parser.add_argument('--config',help='Private temporary configuration for an explicit scoped query')
@@ -398,6 +418,11 @@ def main(argv=None):
     args=parser.parse_args(argv)
     if not args.instance:parser.error('--instance o SECRETARY_INSTANCE requerido')
     try:
+        python=media_python(args.instance,args.command,getattr(args,'transcribe',False))
+        if python:
+            core=str(Path(__file__).resolve().parents[1])
+            path=os.pathsep.join(x for x in (core,os.environ.get('PYTHONPATH')) if x)
+            return subprocess.run([python,'-m','secretary.whatsapp_review',*argv],env={**os.environ,'PYTHONPATH':path,REEXEC_FLAG:'1'}).returncode
         cfg=read_config(args.instance,args.config)
         if args.command=='probe':result=probe(cfg)
         elif args.command=='chats':result=chats(cfg)
